@@ -82,6 +82,7 @@ var dbFile = Path.Combine(builder.Environment.ContentRootPath, builder.Configura
 Directory.CreateDirectory(Path.GetDirectoryName(dbFile)!);
 builder.Services.AddDbContextFactory<SumpDb>(o => o.UseSqlite($"Data Source={dbFile}"));
 builder.Services.AddSingleton<ReadingStore>();
+builder.Services.AddSingleton<PumpCycles>();
 
 var app = builder.Build();
 

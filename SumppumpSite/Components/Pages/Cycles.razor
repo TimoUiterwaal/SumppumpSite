@@ -1,0 +1,282 @@
+@page "/cycles"
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@inject PumpCycles Store
+@inject IJSRuntime JS
+
+<PageTitle>Pump cycles</PageTitle>
+
+<div class="sump">
+    <h1>Since the pump last ran</h1>
+    <div class="now"><b>@(last is null ? "–" : Duration(NowMs - last.Ts))</b></div>
+    <div class="status" role="status">
+        @if (!loaded)
+        {
+            <span>Loading…</span>
+        }
+        else if (error is not null)
+        {
+            <span class="err">Couldn't read the database: @error</span>
+        }
+        else if (last is null)
+        {
+            <span>No pump runs in the last @PumpCycles.HistoryDays days.</span>
+        }
+        else
+        {
+            <span>Last run @When(last.Ts) · pumped out @Pumped(last.Pumped)</span>
+        }
+    </div>
+
+    <div class="controls">
+        <div class="btn-group" role="group" aria-label="Time range">
+            @foreach (var r in Ranges)
+            {
+                var on = r.Hours == hours;
+                <button type="button" class="btn @(on ? "btn-primary" : "btn-outline-primary")"
+                        aria-pressed="@(on ? "true" : "false")" @onclick="() => PickRange(r.Hours)">@r.Label</button>
+            }
+        </div>
+    </div>
+
+    <section class="stats" aria-label="This window">
+        <div class="stat">
+            <div class="label">Latest gap</div>
+            <div class="value">@Gap(latestGap)</div>
+            <div class="sub">@(latestGap is null ? "" : $"before the run at {When(last!.Ts)}")</div>
+        </div>
+        <div class="stat">
+            <div class="label">Shortest gap</div>
+            <div class="value">@Gap(shortest?.Ms)</div>
+            <div class="sub">@(shortest is null ? "" : $"before the run at {When(shortest.Value.Ts)}")</div>
+        </div>
+        <div class="stat">
+            <div class="label">Average gap</div>
+            <div class="value">@Gap(averageGap)</div>
+            <div class="sub">@(gapCount > 0 ? $"over {gapCount} gap{(gapCount == 1 ? "" : "s")}" : "")</div>
+        </div>
+        <div class="stat">
+            <div class="label">Pump runs</div>
+            <div class="value">@(loaded ? window.Count.ToString() : "–")</div>
+            <div class="sub">@(window.Count > 0 && hours > 24 ? $"{window.Count * 24.0 / hours:0.#} a day" : "")</div>
+        </div>
+        <div class="stat">
+            <div class="label">Pumped out</div>
+            <div class="value">@(loaded ? Pumped(totalPumped) : "–")</div>
+            <div class="sub">@(window.Count > 0 && hours > 24 ? $"{Pumped(totalPumped * 24 / hours)} a day" : "")</div>
+        </div>
+        <div class="stat">
+            <div class="label">Per run</div>
+            <div class="value">@(window.Count > 0 ? Pumped(totalPumped / window.Count) : "–")</div>
+            <div class="sub">average</div>
+        </div>
+    </section>
+
+    <div class="chart-card">
+        <h2>Hours between pump cycles</h2>
+        <div class="canvas-wrap tall">
+            <canvas @ref="gapCanvas" role="img" aria-label="Hours between pump runs over time"></canvas>
+            @if (loaded && gapCount == 0)
+            {
+                <div class="empty">Needs at least two pump runs.</div>
+            }
+        </div>
+    </div>
+
+    <div class="chart-card">
+        <h2>Pumped out per @(hours <= 24 ? "hour" : "day")</h2>
+        <div class="canvas-wrap">
+            <canvas @ref="pumpCanvas" role="img" aria-label="Water pumped out over time"></canvas>
+            @if (loaded && window.Count == 0)
+            {
+                <div class="empty">No pump runs in this window.</div>
+            }
+        </div>
+    </div>
+
+    <p class="hint">
+        A run is counted when the level falls at least @ReadingStore.PumpDropInches in within 90 seconds.
+        Each point is a run, at the hours since the run before it.
+        Pumped out is how far the level fell during each run.
+        @if (Gallons)
+        {
+            <text>Gallons assume a round pit @DiameterNote() across (Pit:DiameterInches) and leave out water that flows in while the pump runs.</text>
+        }
+    </p>
+</div>
+
+@code {
+    private static readonly (int Hours, string Label)[] Ranges =
+        [(24, "24h"), (168, "7d"), (720, "30d"), (PumpCycles.HistoryDays * 24, $"{PumpCycles.HistoryDays}d")];
+
+    // Runs are hours apart, so once a minute is plenty. Each refresh only scans new readings, and the
+    // chart data is only sent to the browser when a run was added or left the window (or on the hour).
+    private static readonly TimeSpan RefreshEvery = TimeSpan.FromMinutes(1);
+
+    [Inject] private IConfiguration Config { get; set; } = default!;
+
+    private ElementReference gapCanvas, pumpCanvas;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<Cycles>? selfRef;
+    private readonly CancellationTokenSource cts = new();
+
+    private bool loaded, hidden;
+    private int hours = 168;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+    private string? error;
+    private string? sentKey;      // what the charts currently show, so unchanged data isn't sent again
+
+    private List<PumpCycle> window = [];
+    private PumpCycle? last;
+    private long? latestGap, averageGap;
+    private (long Ms, long Ts)? shortest;
+    private int gapCount;
+    private double totalPumped;
+
+    private static long NowMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/cycleChart.js");
+        selfRef = DotNetObjectReference.Create(this);
+        await module.InvokeVoidAsync("create", gapCanvas, pumpCanvas, selfRef);
+        hidden = await module.InvokeAsync<bool>("isHidden");
+        try { zone = TimeZoneInfo.FindSystemTimeZoneById(await module.InvokeAsync<string>("timeZone")); }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException or ArgumentException) { }
+
+        var saved = await module.InvokeAsync<int?>("loadHours");
+        if (saved is int h && Ranges.Any(r => r.Hours == h)) hours = h;
+
+        await RefreshAsync();
+        _ = RunTimerAsync();
+    }
+
+    private async Task RunTimerAsync()
+    {
+        using var timer = new PeriodicTimer(RefreshEvery);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cts.Token))
+                if (!hidden) await InvokeAsync(RefreshAsync);
+        }
+        catch (OperationCanceledException) { }
+        catch (JSDisconnectedException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    // Called by cycleChart.js when the browser tab is hidden or shown again.
+    [JSInvokable]
+    public async Task OnVisibilityChange(bool isHidden)
+    {
+        hidden = isHidden;
+        if (!hidden) await RefreshAsync();
+    }
+
+    private async Task PickRange(int h)
+    {
+        hours = h;
+        if (module is not null) await module.InvokeVoidAsync("saveHours", h);
+        await RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            long end = NowMs, start = end - hours * 3_600_000L;
+            var data = await Store.WindowAsync(start, end);
+            Summarize(data);
+
+            if (module is not null)
+            {
+                // Also resent on the hour, when the bar chart gets a new (empty) bar.
+                var key = $"{hours}|{end / 3_600_000}|{window.Count}|{window.FirstOrDefault()?.Ts}|{last?.Ts}|{last?.Pumped}";
+                if (key != sentKey)
+                {
+                    var all = data.Earlier.Concat(window).ToList();
+                    int skip = data.Earlier.Count;
+                    var gaps = window.Select((c, i) => skip + i > 0 ? (double?)Math.Round((c.Ts - all[skip + i - 1].Ts) / 3_600_000.0, 2) : null);
+                    var pumped = window.Select(c => Math.Round(Amount(c.Pumped), 2));
+                    await module.InvokeVoidAsync("setData", start, end, hours <= 24 ? "hour" : "day",
+                        window.Select(c => c.Ts), gaps, pumped, Unit, averageGap / 3_600_000.0);
+                    sentKey = key;
+                }
+                else
+                    await module.InvokeVoidAsync("setWindow", start, end);
+            }
+            error = null;
+        }
+        catch (Exception ex) when (ex is not JSDisconnectedException and not OperationCanceledException)
+        {
+            error = ex.Message;
+        }
+        loaded = true;
+        StateHasChanged();
+    }
+
+    private void Summarize(CycleWindow data)
+    {
+        window = data.Cycles;
+        var all = data.Earlier.Concat(window).ToList();
+        last = all.LastOrDefault();
+        latestGap = all.Count >= 2 ? all[^1].Ts - all[^2].Ts : null;
+
+        // Gaps that end inside the window (the first may start before it).
+        shortest = null;
+        long sum = 0;
+        gapCount = 0;
+        for (int i = Math.Max(1, data.Earlier.Count); i < all.Count; i++)
+        {
+            long g = all[i].Ts - all[i - 1].Ts;
+            if (shortest is null || g < shortest.Value.Ms) shortest = (g, all[i].Ts);
+            sum += g;
+            gapCount++;
+        }
+        averageGap = gapCount > 0 ? sum / gapCount : null;
+        totalPumped = window.Sum(c => c.Pumped);
+    }
+
+    private bool Gallons => Store.GallonsPerInch > 0;
+    private string Unit => Gallons ? "gal" : "in";
+    private double Amount(double inches) => Gallons ? inches * Store.GallonsPerInch : inches;
+    private string Pumped(double inches) => Gallons ? $"{Amount(inches):#,0.0} gal" : $"{inches:0.0} in";
+    private string DiameterNote() => $"{Config.GetValue<double>("Pit:DiameterInches"):0.#} in";
+
+    private string When(long ts)
+    {
+        var t = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds(ts), zone);
+        var today = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).Date;
+        var time = t.ToString("h:mm tt");
+        return t.Date == today ? time
+            : t.Date == today.AddDays(-1) ? $"yesterday {time}"
+            : $"{t:MMM d}, {time}";
+    }
+
+    private static string Gap(long? ms) => ms is long m ? Duration(m) : "–";
+
+    private static string Duration(long ms)
+    {
+        var t = TimeSpan.FromMilliseconds(Math.Max(0, ms));
+        return t.TotalMinutes < 60 ? $"{(int)t.TotalMinutes} min"
+            : t.TotalHours < 48 ? $"{t.TotalHours:0.0} h"
+            : $"{t.TotalDays:0.0} days";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        cts.Cancel();
+        try
+        {
+            if (module is not null)
+            {
+                await module.InvokeVoidAsync("dispose");
+                await module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException) { }
+        selfRef?.Dispose();
+        cts.Dispose();
+    }
+}

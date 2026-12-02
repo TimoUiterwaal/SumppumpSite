@@ -1,0 +1,122 @@
+.sump {
+    max-width: 980px;
+    padding-bottom: 2rem;
+    color: var(--ink);
+}
+
+h1 {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--ink-2);
+    margin: 0 0 2px;
+}
+
+.now b {
+    font-size: 3rem;
+    font-weight: 650;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+.status {
+    margin-top: 4px;
+    color: var(--ink-2);
+    font-size: 0.9rem;
+}
+
+    .status .err { color: var(--critical); }
+
+.controls {
+    margin: 1.1rem 0 0.75rem;
+}
+
+    .controls .btn {
+        min-width: 48px;
+        min-height: 38px;
+    }
+
+/* 1px gaps over a ring-colored background draw the lines between tiles. */
+.stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    margin-bottom: 0.75rem;
+    background: var(--ring);
+    border: 1px solid var(--ring);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.stat {
+    padding: 10px 14px;
+    background: var(--surface);
+}
+
+    .stat .label {
+        font-size: 0.82rem;
+        color: var(--ink-2);
+    }
+
+    .stat .value {
+        font-size: 1.25rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .stat .sub {
+        min-height: 1.1em;
+        font-size: 0.78rem;
+        color: var(--muted);
+    }
+
+.chart-card {
+    margin-bottom: 0.75rem;
+    padding: 10px 8px 6px 4px;
+    background: var(--surface);
+    border: 1px solid var(--ring);
+    border-radius: 12px;
+}
+
+    .chart-card h2 {
+        margin: 0 0 4px 10px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--ink-2);
+    }
+
+.canvas-wrap {
+    position: relative;
+    height: clamp(180px, 28vh, 260px);
+}
+
+    .canvas-wrap.tall {
+        height: clamp(240px, 42vh, 420px);
+    }
+
+.empty {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    text-align: center;
+    color: var(--ink-2);
+    pointer-events: none;
+}
+
+.hint {
+    margin: 10px 2px 0;
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
+@media (max-width: 640px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 480px) {
+    .now b { font-size: 2.5rem; }
+    .stat { padding: 8px 10px; }
+    .stat .value { font-size: 1.1rem; }
+}

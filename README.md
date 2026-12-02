@@ -15,6 +15,7 @@ ESP32 (ESPHome) ──POST /api/readings + X-Api-Key──▶ ASP.NET Core site 
 - Current level, with a warning when the sensor stops reporting
 - Chart for 1 h / 6 h / 24 h / 7 d / 30 d, with drag or pinch to zoom
 - Lowest and highest level, and how many times the pump ran, in the visible window
+- A Pump cycles page: hours between pump runs (graphed), the latest, shortest and average gap, and how much water was pumped out
 - CSV download of the raw readings
 - A single-user login, and an API key for the ESP32
 
@@ -105,6 +106,7 @@ Settings come from `appsettings.json`, user secrets, or environment variables. I
 | `Api:IngestKey` | Key the ESP32 must send in `X-Api-Key` | *empty, nothing can post* |
 | `DbFile` | SQLite file path, relative to the project folder or absolute | `sump.db` |
 | `Esp32Url` | Where the "ESP32 page" link in the menu points | `http://192.168.1.196` |
+| `Pit:DiameterInches` | Inside diameter of a round sump pit, used to turn inches pumped out into gallons. Set to `0` to show inches only | `18` |
 
 Never put real values for the first three in `appsettings.json`. Use user secrets locally and environment variables or app settings when hosted.
 
@@ -168,6 +170,7 @@ All endpoints except the first need the login cookie.
 |---|---|---|
 | `POST` | `/api/readings` | Save a reading. Header `X-Api-Key`, body `{"level": 5.2, "volts": 0.865}` |
 | `GET` | `/api/readings?hours=24` | Chart data for a window. Or use `?start=&end=` in Unix ms |
+| `GET` | `/api/cycles?hours=168` | Pump runs in a window (last 90 days at most), with how far the level fell in each |
 | `GET` | `/api/latest` | The newest reading (204 if there are none) |
 | `GET` | `/api/readings.csv?hours=168` | Every reading in a window, as CSV |
 
@@ -180,6 +183,9 @@ All endpoints except the first need the login cookie.
 | `SumppumpSite/Api/SumpApi.cs` | The API endpoints and the ESP32 key check |
 | `SumppumpSite/Data/ReadingStore.cs` | All database work: saving, downsampling, pump-run counting |
 | `SumppumpSite/Components/Pages/Home.razor` | The dashboard page |
+| `SumppumpSite/Data/PumpCycles.cs` | Finds pump runs and keeps the last 90 days of them in memory |
+| `SumppumpSite/Components/Pages/Cycles.razor` | The Pump cycles page |
+| `SumppumpSite/wwwroot/js/cycleChart.js` | Draws the Pump cycles charts |
 | `SumppumpSite/Components/Pages/Login.razor` | The login page |
 | `SumppumpSite/wwwroot/js/sumpChart.js` | Draws the chart with Chart.js and reports zooms back to the page |
 | `esphome-snippet.yaml` | ESPHome block that posts readings to the site |
@@ -200,4 +206,5 @@ All endpoints except the first need the login cookie.
 ## Good to know
 
 - At one reading every 15 s, the database grows by about 2 million rows (roughly 100 MB) a year.
+- The Pump cycles page finds pump runs once when the site starts (one pass over the last 90 days, done inside SQLite), then only checks new readings, at most every 10 seconds. Its charts refresh once a minute and only resend data when a run is added. A sensor outage shows up as one long gap.
 - Charts up to 6 hours show every reading. Longer windows are averaged into buckets so the chart stays at about 2,000 points; lowest and highest still use the raw readings.

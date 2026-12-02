@@ -42,6 +42,13 @@ public static class SumpApi
             return Results.Ok(await store.ChartAsync(s, e));
         });
 
+        // Pump runs for the Pump cycles page: ?hours=168 or ?start=&end= (the last 90 days at most)
+        api.MapGet("/cycles", async (long? start, long? end, double? hours, PumpCycles cycles) =>
+        {
+            var (s, e) = ReadingStore.Window(start, end, hours);
+            return Results.Ok(await cycles.WindowAsync(s, e));
+        });
+
         api.MapGet("/latest", async (ReadingStore store) =>
             await store.LatestAsync() is { } r ? Results.Ok(r) : Results.NoContent());
 

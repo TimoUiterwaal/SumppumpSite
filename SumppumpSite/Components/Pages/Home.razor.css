@@ -1,15 +1,4 @@
 .sump {
-    --surface: #fcfcfb;
-    --ink: #0b0b0b;
-    --ink-2: #52514e;
-    --muted: #898781;
-    --grid: #e1e0d9;
-    --axis: #c3c2b7;
-    --ring: rgba(11, 11, 11, 0.10);
-    --series: #2a78d6;
-    --good: #0ca30c;
-    --warning: #b07a00;
-    --critical: #d03b3b;
     max-width: 980px;
     padding-bottom: 2rem;
     color: var(--ink);

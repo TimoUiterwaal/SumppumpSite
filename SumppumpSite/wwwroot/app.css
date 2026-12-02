@@ -20,6 +20,21 @@ a, .btn-link {
     padding-top: 1.1rem;
 }
 
+/* Colors shared by the Water level and Pump cycles pages (and read by their charts). */
+.sump {
+    --surface: #fcfcfb;
+    --ink: #0b0b0b;
+    --ink-2: #52514e;
+    --muted: #898781;
+    --grid: #e1e0d9;
+    --axis: #c3c2b7;
+    --ring: rgba(11, 11, 11, 0.10);
+    --series: #2a78d6;
+    --good: #0ca30c;
+    --warning: #b07a00;
+    --critical: #d03b3b;
+}
+
 h1:focus {
     outline: none;
 }
