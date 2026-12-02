@@ -14,3 +14,10 @@ public record ChartUpdate(List<ChartPoint> Points, int NewPumpRuns, double? Lowe
 
 // A horizontal line across the chart, in the same units as the level.
 public record ChartMark(double Y, string Label);
+
+// One pump run: when it was detected (Unix ms) and how far the level fell during it (inches).
+public record PumpCycle(long Ts, double Pumped);
+
+// The pump runs in a window, plus up to two runs just before it so the first runs in the window
+// have a gap too. GallonsPerInch is 0 when the pit size isn't configured.
+public record CycleWindow(List<PumpCycle> Cycles, List<PumpCycle> Earlier, double GallonsPerInch);

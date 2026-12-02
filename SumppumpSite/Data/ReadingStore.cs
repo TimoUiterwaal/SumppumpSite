@@ -8,8 +8,8 @@ public class ReadingStore(IDbContextFactory<SumpDb> dbFactory)
 {
     // A pump run = the level falls at least this much within 90 s.
     public const double PumpDropInches = 1.5;
-    const long PumpWindowMs = 90_000;      // how far back to look for the higher level
-    const long PumpRunGapMs = 180_000;     // count each run once
+    public const long PumpWindowMs = 90_000;   // how far back to look for the higher level
+    public const long PumpRunGapMs = 180_000;  // count each run once
 
     public async Task AddAsync(double level, double volts)
     {
